@@ -10,7 +10,9 @@
 #   1. The canonical host (apex) resolves (A and/or AAAA record present).
 #   2. The apex is proxied: resolves to a public Cloudflare edge IP, not 100::.
 #   3. apex/blog serves the Worker (same-host 301 -> /blog/en/, then 2xx).
-#   4. www /blog 308-redirects to the canonical apex host (legacy host).
+#   4. The admin host shows the CMS sign-in, and the old admin address leads to it.
+#   5. The content API is closed on the apex.
+#   6. www /blog 308-redirects to the canonical apex host (legacy host).
 #
 # Pure dig/curl — no Cloudflare auth required. Prints PASS/FAIL per check
 # and a clear final summary. Exit code is non-zero if any check fails.
@@ -21,6 +23,7 @@ set -euo pipefail
 
 CANON="serhiichernenko.com"
 WWW="www.serhiichernenko.com"
+ADMIN="blog.serhiichernenko.com"
 BLOG_BARE="https://${CANON}/blog"
 BLOG_EN="https://${CANON}/blog/en/"
 WWW_BLOG="https://${WWW}/blog"
@@ -134,7 +137,29 @@ else
   fi
 fi
 
-# --- Check 4: www /blog 308-redirects to the canonical apex host ------------
+# --- Check 4: the CMS admin is on its own host -------------------------------
+ADMIN_CODE="$(curl_code "https://${ADMIN}/_emdash/admin/login")"
+if [ "$ADMIN_CODE" = "200" ]; then
+  pass "https://${ADMIN}/_emdash/admin/login -> HTTP 200"
+else
+  fail "https://${ADMIN}/_emdash/admin/login -> HTTP ${ADMIN_CODE}, expected 200. Check the custom domain of the Worker (Domains & Routes)."
+fi
+OLD_ADMIN_HOST="$(host_of "$(curl_location "https://${CANON}/_emdash/admin")")"
+if [ "$OLD_ADMIN_HOST" = "$ADMIN" ]; then
+  pass "https://${CANON}/_emdash/admin redirects to ${ADMIN}"
+else
+  fail "https://${CANON}/_emdash/admin does not redirect to ${ADMIN} (Location host: '${OLD_ADMIN_HOST:-none}'). Check PUBLIC_HOST and ADMIN_HOST in wrangler.jsonc."
+fi
+
+# --- Check 5: the content API is closed on the public host -------------------
+API_CODE="$(curl_code "https://${CANON}/_emdash/api/setup/status")"
+if [ "$API_CODE" = "404" ]; then
+  pass "The CMS API is closed on ${CANON} (HTTP 404)"
+else
+  fail "https://${CANON}/_emdash/api/setup/status -> HTTP ${API_CODE}, expected 404. The gate in src/worker.ts is not in front of the CMS."
+fi
+
+# --- Check 6: www /blog 308-redirects to the canonical apex host ------------
 WWW_LOC="$(curl_location "$WWW_BLOG")"
 WWW_LOC_HOST="$(host_of "$WWW_LOC")"
 WWW_CODE="$(curl_code "$WWW_BLOG")"

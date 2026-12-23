@@ -49,6 +49,9 @@ jobs:
       - name: CMS UI string keys in sync
         run: pnpm test:ui-keys
 
+      - name: Rules of the two hosts
+        run: pnpm test:gate
+
       - name: Typecheck
         run: pnpm typecheck
 

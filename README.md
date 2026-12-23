@@ -6,9 +6,9 @@ A bilingual (EN/UK) personal blog. Built per [`blog-build-plan.md`](./blog-build
 
 **Adapter versions:** `@astrojs/cloudflare` 14 · `@astrojs/node` 11 · `wrangler` 4.
 
-**Mounted at `/blog/*`** on `serhiichernenko.com` (the canonical host; the legacy `www.serhiichernenko.com` redirects to it with a `308` before Workers run) — the host root belongs to a separate portfolio app that hasn't shipped yet; until then a temporary Cloudflare rule redirects `/` to `/blog/en/` and this Worker serves a few host-root files plus the CMS admin, API and media under `/_emdash/*`. When the portfolio ships, follow _When the portfolio Worker ships_ in [`docs/DNS-ROUTING.md`](./docs/DNS-ROUTING.md).
+**Mounted at `/blog/*`** on `serhiichernenko.com` (the canonical host; the legacy `www.serhiichernenko.com` redirects to it with a `308` before Workers run) — the host root belongs to a separate portfolio app that hasn't shipped yet; until then a temporary Cloudflare rule redirects `/` to `/blog/en/` and this Worker serves a few host-root files plus CMS media files and comments under `/_emdash/*`. The CMS admin is on `blog.serhiichernenko.com`. When the portfolio ships, follow _When the portfolio Worker ships_ in [`docs/DNS-ROUTING.md`](./docs/DNS-ROUTING.md).
 
-**Content:** posts, pages, menus and site copy live in [EmDash](https://emdashcms.com), a CMS that runs inside the same Worker (content in D1 `portfolio-blog-cms`, media in R2 `portfolio-blog-media`), and are edited in the admin at <https://serhiichernenko.com/_emdash/admin>. Pages render on demand and are cached on Workers Cache; EmDash purges the cache on publish. See [`docs/CMS.md`](./docs/CMS.md).
+**Content:** posts, pages, menus and site copy live in [EmDash](https://emdashcms.com), a CMS that runs inside the same Worker (content in D1 `portfolio-blog-cms`, media in R2 `portfolio-blog-media`), and are edited in the admin at <https://blog.serhiichernenko.com/_emdash/admin>. Pages render on demand and are cached on Workers Cache; EmDash purges the cache on publish. See [`docs/CMS.md`](./docs/CMS.md).
 
 **Docs:**
 
@@ -92,7 +92,7 @@ What this does **not** give you:
 
 ### CMS admin
 
-The EmDash admin runs in the same app at <http://localhost:4321/_emdash/admin> (production: <https://serhiichernenko.com/_emdash/admin>). To sign in locally without a passkey, open <http://localhost:4321/_emdash/api/setup/dev-bypass?redirect=/_emdash/admin> (dev only). See [`docs/CMS.md`](./docs/CMS.md#local-development).
+The EmDash admin runs in the same app at <http://localhost:4321/_emdash/admin> (production: <https://blog.serhiichernenko.com/_emdash/admin>). To sign in locally without a passkey, open <http://localhost:4321/_emdash/api/setup/dev-bypass?redirect=/_emdash/admin> (dev only). See [`docs/CMS.md`](./docs/CMS.md#local-development).
 
 ---
 

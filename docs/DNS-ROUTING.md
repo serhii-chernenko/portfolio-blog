@@ -1,8 +1,9 @@
 # Production routing: serving the Worker on the apex
 
 > **Architecture** — The blog is served by the Worker on the **canonical host
-> `serhiichernenko.com`** (the bare apex, under `/blog`, plus the EmDash CMS
-> admin, API and media under `/_emdash/*`). `www`
+> `serhiichernenko.com`** (the bare apex, under `/blog`, plus media files and
+> comments of the EmDash CMS under `/_emdash/*`). The CMS admin is on the custom
+> domain `blog.serhiichernenko.com` (see `docs/CMS.md`, "Two hosts"). `www`
 > **308-redirects to the apex** via a Cloudflare Redirect Rule that runs before
 > Workers. Two DNS records (both **Proxied**) plus that redirect rule make it
 > work; the Worker `routes` in `wrangler.jsonc` are bound to the apex only.
@@ -44,7 +45,7 @@ details are in the sections further down.
 
 1. **Bind the portfolio Worker** to `serhiichernenko.com/*`. The blog keeps
    `serhiichernenko.com/blog`, `serhiichernenko.com/blog/*` and
-   `serhiichernenko.com/_emdash/*` (the CMS admin, API and media), which are more
+   `serhiichernenko.com/_emdash/*` (media files and comments), which are more
    specific and keep winning (re-check Cloudflare's route precedence then).
 2. **Delete the temporary root redirect** (apex `/` → `/blog/en/`, 302) in the
    same deploy window:
@@ -75,11 +76,55 @@ details are in the sections further down.
 
 ---
 
+## Moving the admin to blog.serhiichernenko.com
+
+The admin, the content API and the CMS MCP server move from
+`serhiichernenko.com/_emdash/*` to the custom domain `blog.serhiichernenko.com`.
+Public pages, media files and comments keep their addresses. Delete this section
+when the move is done.
+
+**Before.** No post is scheduled for the next hour. Write down the ID of the
+version that is live now, for the way back:
+`pnpm exec wrangler deployments list --name portfolio-blog`.
+
+**The switch needs two deploys.** The gate calls the entrypoint `Site`. While a
+deploy spreads (about a minute), one version of the Worker can call the other
+one. If the other one has no `Site`, visitors get an empty 500 answer. So `Site`
+goes live first, alone, and the gate follows.
+
+1. Deploy the first commit of the pull request ("export the Astro handler as the
+   entrypoint Site"). It changes nothing that a visitor or editor can see:
+   `git push origin <first commit>:main`. Wait until Workers Builds has deployed
+   it, and two minutes more. Write down the ID of this version.
+2. Merge the pull request. Workers Builds deploys the gate and creates the DNS
+   record and the certificate of `blog.serhiichernenko.com`. The new host can
+   need a few minutes for its certificate.
+3. Run `./scripts/verify-routing.sh`.
+4. Open `https://serhiichernenko.com/_emdash/admin`. It must lead to the new
+   host. Sign in with the existing passkey.
+5. Upload an image, preview a draft, and open a post with images and comments.
+6. Change the saved address of the CMS MCP server in every AI client to
+   `https://blog.serhiichernenko.com/_emdash/api/mcp`, and bookmarks of the admin.
+
+**Way back.** Roll the Worker back to the version of step 1:
+`pnpm exec wrangler rollback <version-id> --name portfolio-blog`, then revert the
+merge, or the next deploy brings the gate back. Do not roll back to an older
+version at once, because it has no `Site`. The admin works at the old address at
+once, with the same passkey and the same content: the move changes no data. Save
+**Settings** there once. This renews every page, because pages cached before the
+switch know nothing of what was published after it.
+Routes are not part of a rollback, so `blog.serhiichernenko.com` stays bound and
+shows the old Worker until the revert is deployed. The domain can stay or be
+removed under **Domains & Routes**.
+
+---
+
 ## The moving parts (and who owns each)
 
 | Piece                                                                                                                                                 | Where                                                           | Purpose                                                                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | **Worker routes** → `serhiichernenko.com/blog`, `/blog/*`, `/_emdash/*`, `/robots.txt`, `/favicon.ico`, `/llms.txt`, `/llms-full.txt`, `/sitemap.xml` | `wrangler.jsonc` `routes[]` (deployed by `wrangler deploy`)     | Bind the Worker to the canonical host. `zone_name` is the apex `serhiichernenko.com` (the zone) — the _pattern_ selects the host.  |
+| **Admin custom domain** → `blog.serhiichernenko.com`                                                                                                  | `wrangler.jsonc` `routes[]` with `custom_domain: true`          | The CMS admin. The deploy creates its DNS record and certificate.                                                                  |
 | **apex DNS record**                                                                                                                                   | Cloudflare DNS → `AAAA @ → 100::`, **Proxied**                  | Makes the bare apex resolve to the edge so the Worker routes fire. `100::` is the reserved discard address for an originless host. |
 | **`www` DNS record**                                                                                                                                  | Cloudflare DNS → `CNAME www → serhiichernenko.com`, **Proxied** | Makes `www` resolve to Cloudflare's edge so the redirect rule can run.                                                             |
 | **www → apex redirect**                                                                                                                               | Cloudflare → **Rules → Redirect Rules**                         | 308s `www.serhiichernenko.com/*` → `serhiichernenko.com/*` so visitors on the old host land on the canonical one.                  |
@@ -135,7 +180,8 @@ A second rule in the same ruleset (`6e234d678cdd4cec838189114c83331a`) answers
 the apex host root `/` with a temporary `302` to `/blog/en/` (see
 `docs/SEO.md`). Delete it when the portfolio Worker takes `/`.
 
-> **Why not a Worker Custom Domain instead of routes + redirect?** A Custom Domain
+> **Why not a Worker Custom Domain on the apex?** (The admin host
+> `blog.serhiichernenko.com` is one: the Worker owns all of its paths.) A Custom Domain
 > is hostname-only and captures **all** paths of the host (including `/`), and you
 > can't pair it with a path-based route on the same host. Path-based routes keep
 > the apex root free for a future landing. Stick with routes.
@@ -190,8 +236,8 @@ built routes.
 
 ## What happens to `/` (host root)
 
-Only `/blog*`, `/_emdash/*` (the EmDash admin, API and media; EmDash must be
-mounted at the host root, see `docs/CMS.md`) and the exact paths `/robots.txt`,
+Only `/blog*`, `/_emdash/*` (media files and comments; EmDash must be mounted
+at the host root, see `docs/CMS.md`) and the exact paths `/robots.txt`,
 `/favicon.ico`, `/llms.txt`, `/llms-full.txt` and `/sitemap.xml` are bound to
 the Worker. The **host root `/`**
 itself (on the apex)
@@ -312,6 +358,7 @@ Confirm the deployed routes target the apex only:
 ```bash
 pnpm exec wrangler deploy --dry-run 2>&1 | grep -i serhiichernenko
 #  -> serhiichernenko.com/blog, /blog/*, /robots.txt, /favicon.ico, /llms.txt, /llms-full.txt, /sitemap.xml, /_emdash/*
+#     and the custom domain blog.serhiichernenko.com
 ```
 
 If the apex itself doesn't resolve, check the `AAAA @ → 100::` record exists and

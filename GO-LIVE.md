@@ -88,7 +88,7 @@ the full picture.
        and R2 `portfolio-blog-media` are created. `wrangler deploy` provisions the
        `SESSION` KV namespace the Cloudflare adapter adds.
 2. [ ] **Admin passkey** — after the deploy, open
-       <https://serhiichernenko.com/_emdash/admin>. The setup wizard creates the
+       <https://blog.serhiichernenko.com/_emdash/admin>. The setup wizard creates the
        first admin with a passkey.
 3. [ ] **API token** — admin → **Settings** → **API Tokens** → create a token
        with admin scope.
@@ -217,8 +217,9 @@ records and the redirect rule are **dashboard/API actions** (not `wrangler`/CI):
       `/blog/en/` (delete it when the portfolio Worker takes `/`). Rule IDs are in
       `docs/DNS-ROUTING.md`.
 - [ ] **Routes deploy to the apex only.** `wrangler.jsonc` declares
-      `serhiichernenko.com/blog`, `/blog/*`, `/_emdash/*` (CMS admin, API and
-      media) and the host-root files `/robots.txt`, `/favicon.ico`, `/llms.txt`,
+      `serhiichernenko.com/blog`, `/blog/*`, `/_emdash/*` (media files and
+      comments), the custom domain `blog.serhiichernenko.com` (CMS admin) and the
+      host-root files `/robots.txt`, `/favicon.ico`, `/llms.txt`,
       `/llms-full.txt` and `/sitemap.xml` (`zone_name`
       is the apex); `www` is not bound. A route change only takes effect
       after `pnpm wrangler:deploy` (the build regenerates the deployed config — a
@@ -229,7 +230,7 @@ records and the redirect rule are **dashboard/API actions** (not `wrangler`/CI):
 - **Verify:** run `./scripts/verify-routing.sh` (pure `dig`/`curl`, no auth) — it
   checks the apex resolves to a proxied edge IP, `serhiichernenko.com/blog/en/`
   returns 2xx, and `www/blog` 308-redirects to the apex. Then manually confirm
-  a post page and `serhiichernenko.com/_emdash/admin` (the EmDash sign-in page).
+  a post page and `blog.serhiichernenko.com/_emdash/admin` (the EmDash sign-in page).
   HTTPS may need up
   to 24h for Universal SSL — test `http://` first.
 

@@ -6,6 +6,7 @@ import { COLLECTIONS, MENUS } from './cms/config';
 import type { CmsContext } from './cms/context';
 import { listEntries, stringField } from './cms/entries';
 import { getSiteConfig, type SiteConfig } from './cms/settings';
+import { fetchOwnPage } from './loopback';
 import { getPages, pageUrl, type Page } from './pages';
 import { loadUiOverrides, markUiOverridesFailed, uiOverridesFailed } from './ui-overrides';
 import { BASE_PATH } from './base-path';
@@ -273,18 +274,11 @@ function isLayoutPayload(value: unknown): value is LayoutPayload {
 
 type LayoutFetch = { payload: LayoutPayload | null; source: string };
 
-/** Reads the cached layout JSON through the Worker's loopback entrypoint, which goes through Workers Cache. */
+/** Reads the cached layout JSON through the Worker's cached entrypoint. */
 async function fetchLayoutPayload(locale: Locale, origin: string): Promise<LayoutFetch> {
 	try {
-		const workers = await import('cloudflare:workers');
-		const target = (
-			workers.exports as unknown as Record<
-				string,
-				{ fetch(request: Request): Promise<Response> } | undefined
-			>
-		).default;
-		if (!target) return { payload: null, source: 'd1;no-loopback' };
-		const response = await target.fetch(new Request(new URL(layoutDataPath(locale), origin)));
+		const response = await fetchOwnPage(new URL(layoutDataPath(locale), origin));
+		if (!response) return { payload: null, source: 'd1;no-loopback' };
 		const cacheStatus = response.headers.get('cf-cache-status')?.toLowerCase() ?? 'none';
 		if (!response.ok) {
 			await response.body?.cancel();

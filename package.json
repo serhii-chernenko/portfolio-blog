@@ -25,6 +25,7 @@
 		"format:check": "prettier --check .",
 		"test:subscriptions": "node scripts/test-subscription-cleanup.mjs",
 		"test:telemetry": "node scripts/test-telemetry.mjs",
+		"test:gate": "node scripts/test-gate.mjs",
 		"test:indexnow": "node scripts/test-indexnow.mjs",
 		"cms:migrate-sanity": "node scripts/migrate-sanity-to-emdash.mjs",
 		"cms:adopt": "node scripts/cms-adopt-emdash-features.mjs",

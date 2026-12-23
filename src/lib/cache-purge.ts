@@ -1,6 +1,7 @@
 import { isLocale, locales } from '../i18n/config';
 import { localeHref } from '../i18n/utils';
 import { COLLECTIONS, translationGroupCacheTag } from './cms/config';
+import { fetchOwnPage } from './loopback';
 
 /** Collections whose pages carry a translation-group cache tag (see Post.cacheTags). */
 const GROUP_TAGGED_COLLECTIONS: readonly string[] = [COLLECTIONS.posts];
@@ -67,29 +68,19 @@ export function pathsToWarm(collection: string, content: Record<string, unknown>
 }
 
 /**
- * Renders pages through the Worker's own loopback entrypoint (`ctx.exports`), which goes through
- * Workers Cache like a visitor's request and stores the fresh response. Best effort, like
- * purgeCacheTags: outside workerd or on failure nothing happens.
+ * Renders pages through the Worker's own cached entrypoint, like a visitor's request, which
+ * stores the fresh response. Best effort, like purgeCacheTags: outside workerd or on failure
+ * nothing happens.
  */
 export async function warmPages(siteUrl: string, paths: string[]): Promise<void> {
-	let target: { fetch(request: Request): Promise<Response> } | undefined;
-	try {
-		const workers = await import('cloudflare:workers');
-		target = (workers.exports as unknown as Record<string, typeof target>).default;
-	} catch {
-		return;
-	}
-	if (!target) return;
 	const queue = [...paths];
 	const worker = async () => {
 		for (let path = queue.shift(); path; path = queue.shift()) {
 			try {
-				const response = await target.fetch(
-					new Request(new URL(path, siteUrl), {
-						headers: { 'user-agent': 'portfolio-blog cache warm-up' },
-					}),
-				);
-				await response.body?.cancel();
+				const response = await fetchOwnPage(new URL(path, siteUrl), {
+					headers: { 'user-agent': 'portfolio-blog cache warm-up' },
+				});
+				await response?.body?.cancel();
 			} catch {
 				// Skip this page; it renders on its first visit instead.
 			}

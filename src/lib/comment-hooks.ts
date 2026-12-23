@@ -1,6 +1,6 @@
 import { after, type LogAccess } from 'emdash';
 import { notify } from './telegram';
-import { environmentFromHost } from './telemetry-schema';
+import { ADMIN_HOST, environmentFromHost } from './telemetry-schema';
 
 export interface CreatedCommentEvent {
 	comment: {
@@ -46,7 +46,7 @@ export function handleCommentCreated(event: CreatedCommentEvent, deps: CommentHo
 	const { comment, content } = event;
 	const pending = comment.status === 'pending';
 	const kind = comment.parentId ? 'reply' : 'comment';
-	const adminUrl = new URL('/_emdash/admin/comments', site).toString();
+	const adminUrl = `https://${ADMIN_HOST}/_emdash/admin/comments`;
 	const message = [
 		`💬 New ${kind} on <b>${escapeHtml(content.title || content.slug)}</b> by ${escapeHtml(comment.authorName)}${pending ? ' — awaiting moderation' : ''}`,
 		escapeHtml(excerpt(comment.body)),

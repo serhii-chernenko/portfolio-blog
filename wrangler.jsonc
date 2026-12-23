@@ -5,8 +5,10 @@
 //  ── Required public vars (declared below under "vars") ──
 //    MAIL_FROM                             Sender address. Must be on a domain with
 //                                          Cloudflare Email Routing enabled.
-//    EMDASH_SITE_URL                       Public origin of the CMS (passkeys,
-//                                          admin redirects).
+//    PUBLIC_HOST, ADMIN_HOST               The hosts of the blog and of the CMS admin.
+//    EMDASH_SITE_URL                       Public origin of the site (post links,
+//                                          passkeys).
+//    EMDASH_ALLOWED_ORIGINS                Origin of the CMS admin (passkeys).
 //
 //  ── Required secrets (set via `wrangler secret put`) ──
 //    SUBSCRIBE_RATE_LIMIT_SECRET           32-byte random — derives opaque
@@ -128,11 +130,12 @@
 		// stale-while-revalidate), or at once after saving Settings in the admin (purges every page).
 		"cross_version_cache": true,
 	},
-	// Smart Placement: on a cache miss the Worker runs near the D1 primary (WEUR) instead of near
-	// the visitor. A page render makes dozens of sequential D1 queries, ~37 ms each from a distant
-	// colo. Cache hits are unaffected: Workers Cache is checked near the visitor before placement.
-	"placement": {
-		"mode": "smart",
+	// Workers Cache is off for the gate and on for the entrypoint that renders pages behind it
+	// (src/worker.ts). No Smart Placement: the gate runs for every page, also for a cached one, so
+	// it has to stay near the visitor.
+	"exports": {
+		"default": { "type": "worker", "cache": { "enabled": false } },
+		"Site": { "type": "worker", "cache": { "enabled": true } },
 	},
 	"ratelimits": [
 		{
@@ -167,7 +170,8 @@
 	//
 	//   …/blog             → blog landing
 	//   …/blog/*           → all blog routes
-	//   …/_emdash/*        → EmDash admin, API and media
+	//   …/_emdash/*        → images and comments of the blog; the old admin address redirects
+	//   blog.…             → EmDash admin and previews (a custom domain, so all paths)
 	//
 	// `zone_name` is the apex (serhiichernenko.com) — the Cloudflare zone; the
 	// route *pattern* is what selects the host.
@@ -215,11 +219,16 @@
 			"pattern": "serhiichernenko.com/sitemap.xml",
 			"zone_name": "serhiichernenko.com",
 		},
-		// EmDash admin (`/_emdash/admin`) and its API. The admin client calls these
-		// host-root paths, so they cannot live under /blog (docs/CMS.md).
+		// Images and comments. EmDash serves them at host-root paths, so they cannot live under
+		// /blog (docs/CMS.md). The gate in src/worker.ts closes the rest of `/_emdash`.
 		{
 			"pattern": "serhiichernenko.com/_emdash/*",
 			"zone_name": "serhiichernenko.com",
+		},
+		// The EmDash admin.
+		{
+			"pattern": "blog.serhiichernenko.com",
+			"custom_domain": true,
 		},
 	],
 	// Public (non-secret) vars. These are inlined into the deployed Worker bundle
@@ -231,9 +240,14 @@
 		// email will fail. Set it up in the CF dashboard before relying on
 		// production sends.
 		"MAIL_FROM": "hello@serhiichernenko.com",
-		// Public origin of the CMS: passkeys, admin redirects, MCP discovery and
-		// plugin site URLs. For `pnpm wrangler:dev`, override it in .dev.vars with
-		// http://localhost:8787 to sign in locally.
+		// What each host serves: src/lib/gate.ts.
+		"PUBLIC_HOST": "serhiichernenko.com",
+		"ADMIN_HOST": "blog.serhiichernenko.com",
+		// The public site, not the admin host: post links, IndexNow and Telegram messages use it, and
+		// passkeys belong to it. For `pnpm wrangler:dev`, override it in .dev.vars with
+		// http://localhost:8787 to sign in locally, and set EMDASH_ALLOWED_ORIGINS to an empty value.
 		"EMDASH_SITE_URL": "https://serhiichernenko.com",
+		// A passkey of a domain also works on its subdomains, but only on the ones named here.
+		"EMDASH_ALLOWED_ORIGINS": "https://blog.serhiichernenko.com",
 	},
 }

@@ -1,6 +1,8 @@
 export const CANONICAL_HOST = 'serhiichernenko.com';
 export const LEGACY_REFERRER_HOST = `www.${CANONICAL_HOST}`;
-export const PRODUCTION_HOSTS: ReadonlySet<string> = new Set([CANONICAL_HOST]);
+/** The EmDash admin (wrangler.jsonc `ADMIN_HOST`). */
+export const ADMIN_HOST = `blog.${CANONICAL_HOST}`;
+export const PRODUCTION_HOSTS: ReadonlySet<string> = new Set([CANONICAL_HOST, ADMIN_HOST]);
 
 export const CLIENT_EVENT_TYPES = [
 	'page_view',

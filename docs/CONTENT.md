@@ -1,6 +1,6 @@
 # Writing articles — the EmDash flow
 
-Content is managed in the EmDash admin at <https://serhiichernenko.com/_emdash/admin>. Posts, pages, menus, site copy and images live in the CMS database and media bucket, not in the repo: there are no content files to commit, and publishing never needs a site deploy.
+Content is managed in the EmDash admin at <https://blog.serhiichernenko.com/_emdash/admin>. Posts, pages, menus, site copy and images live in the CMS database and media bucket, not in the repo: there are no content files to commit, and publishing never needs a site deploy.
 
 Sign in with your passkey (or a magic link, if one was sent to you). Locally, `pnpm dev` serves the admin at <http://localhost:4321/_emdash/admin>; see [`CMS.md`](./CMS.md#local-development). Architecture, deploys and caching are covered there too.
 

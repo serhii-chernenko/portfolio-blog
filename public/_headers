@@ -1,0 +1,4 @@
+# Static files skip the Worker. It adds the same header to the pages of the admin host
+# (src/worker.ts).
+https://blog.serhiichernenko.com/*
+  X-Robots-Tag: noindex, nofollow

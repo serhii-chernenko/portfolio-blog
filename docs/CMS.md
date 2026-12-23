@@ -2,17 +2,17 @@
 
 Blog content (posts, pages, menus, site copy, media) lives in [EmDash](https://emdashcms.com), an Astro-native CMS that runs inside this Worker. Content is stored in a Cloudflare D1 database, media in R2, and authors edit everything in the admin at `/_emdash/admin`.
 
-| Piece         | Value                                                                                          |
-| ------------- | ---------------------------------------------------------------------------------------------- |
-| Admin         | <https://serhiichernenko.com/_emdash/admin> (local: <http://localhost:4321/_emdash/admin>)     |
-| Version       | `emdash` / `@emdash-cms/cloudflare` 1.3.1 (pinned in `package.json`)                           |
-| Database      | D1 `portfolio-blog-cms`, binding `CMS_DB` (separate from the subscriber DB `DB`)               |
-| Media         | R2 bucket `portfolio-blog-media`, binding `MEDIA`, served at `/_emdash/api/media/file/<key>`   |
-| Content model | `seed/seed.json` (applied once, at setup)                                                      |
-| Site plugin   | `plugins/emdash-site/` (custom Portable Text blocks, publish hooks, slug policy)               |
-| Data layer    | `src/lib/cms/` (`entries.ts`, `translations.ts`, `context.ts`, `media.ts`, `config.ts`)        |
-| Worker entry  | `src/worker.ts` (the Astro handler plus EmDash's Cron Trigger handler)                         |
-| Docs          | <https://docs.emdashcms.com>, and the `emdash-docs` MCP server (see [AI tooling](#ai-tooling)) |
+| Piece         | Value                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| Admin         | <https://blog.serhiichernenko.com/_emdash/admin> (local: <http://localhost:4321/_emdash/admin>)       |
+| Version       | `emdash` / `@emdash-cms/cloudflare` 1.3.1 (pinned in `package.json`)                                  |
+| Database      | D1 `portfolio-blog-cms`, binding `CMS_DB` (separate from the subscriber DB `DB`)                      |
+| Media         | R2 bucket `portfolio-blog-media`, binding `MEDIA`, served at `/_emdash/api/media/file/<key>`          |
+| Content model | `seed/seed.json` (applied once, at setup)                                                             |
+| Site plugin   | `plugins/emdash-site/` (custom Portable Text blocks, publish hooks, slug policy)                      |
+| Data layer    | `src/lib/cms/` (`entries.ts`, `translations.ts`, `context.ts`, `media.ts`, `config.ts`)               |
+| Worker entry  | `src/worker.ts` (the host gate, the cached Astro entrypoint `Site` and EmDash's Cron Trigger handler) |
+| Docs          | <https://docs.emdashcms.com>, and the `emdash-docs` MCP server (see [AI tooling](#ai-tooling))        |
 
 Authoring steps (create a post, translate, schedule, preview) are in [`CONTENT.md`](./CONTENT.md). This document covers architecture, setup, deploys, preview and caching.
 
@@ -38,7 +38,23 @@ Astro pages under src/pages/blog/ ── route cache (Workers Cache, tags = coll
 
 EmDash only works when the site is mounted at the root: its middleware and routes assume `/_emdash/...`, and Astro's `base` option breaks them (in dev Astro re-adds the base to every request URL). So `astro.config.mts` has no `base`; the blog routes live under `src/pages/blog/`, static files under `public/blog/`, and built assets under `/blog/_astro/` (`build.assets`). Public URLs did not change. Code that needs the prefix uses `BASE_PATH` from `src/lib/base-path.ts` (or `localeHref()` / `withBase()` from `src/i18n/utils.ts`).
 
-The Worker is bound to `serhiichernenko.com/blog*` plus `serhiichernenko.com/_emdash/*` (admin, API and media), see [`DNS-ROUTING.md`](./DNS-ROUTING.md).
+### Two hosts: the public site and the admin
+
+One Worker answers two hosts, set by the vars `PUBLIC_HOST` and `ADMIN_HOST` in `wrangler.jsonc` (routes: [`DNS-ROUTING.md`](./DNS-ROUTING.md)). `src/worker.ts` asks `src/lib/gate.ts` what to do with each request before Astro sees it:
+
+| Request                                                    | `serhiichernenko.com`              | `blog.serhiichernenko.com`  |
+| ---------------------------------------------------------- | ---------------------------------- | --------------------------- |
+| `/blog/...` and the host-root files                        | rendered                           | redirect to the public host |
+| A page with a `_preview` token                             | rendered                           | rendered                    |
+| `/_emdash/api/media/file/...`, `/_emdash/api/comments/...` | rendered (images, comments, likes) | rendered                    |
+| `/_emdash/admin...`                                        | redirect to the admin host         | rendered                    |
+| The rest of `/_emdash/...` (content API, sign-in, MCP)     | 404                                | rendered                    |
+| `/.well-known/oauth-...` (OAuth of the CMS MCP server)     | not routed here                    | rendered                    |
+
+Any other host (localhost, preview URLs of the Worker) renders everything. Every response of the admin host has `X-Robots-Tag: noindex, nofollow`. `pnpm test:gate` checks the table.
+
+- **One passkey for both hosts.** A passkey belongs to the host in `EMDASH_SITE_URL`. That stays `https://serhiichernenko.com`, and `EMDASH_ALLOWED_ORIGINS` adds the admin host, which is a subdomain of it. So passkeys made before the admin moved still work. Do not change `EMDASH_SITE_URL` to the admin host: every passkey would stop working, and post links in Telegram and IndexNow would point to the wrong host.
+- **Sessions belong to the admin host.** On the public host nobody is signed in, so a comment that the author writes there goes through moderation like any other.
 
 ### Collections
 
@@ -146,6 +162,8 @@ To load the real content into the local database, run the migration against the 
 
 The admin's **Preview** button asks EmDash for a signed, one-hour preview URL. `import.meta.env.EMDASH_PREVIEW_PATH_PATTERN` (set in `astro.config.mts`) points it at `/blog/preview/{collection}/{id}`, and `src/pages/blog/preview/[collection]/[id].ts` redirects to the entry's public URL with the `?_preview=` token. With a valid token the site renders the draft (or the pending draft of a published entry) and shows an **Exit preview** button.
 
+A preview opens on the admin host, because EmDash makes the link relative.
+
 Preview responses are never cached: EmDash keeps `_preview` requests out of the route cache, and the middleware adds `Cache-Control: private, no-store`, `X-Robots-Tag: noindex` and a `noindex` meta tag. Telemetry is off in preview.
 
 The visual-editing toolbar is disabled (`toolbar: false`).
@@ -171,7 +189,16 @@ EmDash doesn't purge anything for comments, so `src/middleware.ts` does: after a
 
 If a purge fails, pages refresh when their TTL expires.
 
-After a publish or unpublish the site plugin also warms the cache: once the response is sent (EmDash purges before it), it renders the home pages and post lists of both languages and the entry's own page through the Worker's loopback entrypoint (`ctx.exports`), which goes through Workers Cache like a visitor's request (`warmPages` in `src/lib/cache-purge.ts`).
+After a publish or unpublish the site plugin also warms the cache: once the response is sent (EmDash purges before it), it renders the home pages and post lists of both languages and the entry's own page through the Worker's cached entrypoint `Site`, like a visitor's request (`warmPages` in `src/lib/cache-purge.ts`, `src/lib/loopback.ts`).
+
+### One cache for two hosts
+
+Workers Cache ignores the host of a request, so a page of one host could come back on the other. Two rules prevent that:
+
+- The gate (the default export) is never cached, and `Site` (the Astro handler) is. The switch is `exports` in `wrangler.jsonc`.
+- Every call to `Site` carries a cache key made of the host, path and query (`pageCacheKey` in `src/lib/gate.ts`). Use `fetchOwnPage` from `src/lib/loopback.ts` for the Worker's requests to itself, never a bare `exports.Site.fetch`, or the page lands under another key and visitors never see it.
+
+A purge only reaches the entrypoint that runs it. So the Cron Trigger also runs inside `Site` (`runSchedule`).
 
 ### Deploys keep the cache
 
@@ -179,7 +206,7 @@ An uncached render costs one D1 round trip per query, about 30 ms from the colo 
 
 - **No D1 session.** `d1({ binding: 'CMS_DB' })` uses the raw binding, which runs a request's concurrent queries in parallel. A D1 session without `coalesce` runs them one at a time (emdash-cms/emdash#3915), and read replication is off on `portfolio-blog-cms`, so a session buys nothing. Measured on previews, 40 uncached renders each: no session median 286 ms, `session: 'auto', coalesce: true` 469 ms, `session: 'auto'` 414 ms.
 - **Bylines folded into the content query** (see [Bylines](#bylines)): a post page went from 37 queries to 16.
-- **Layout data from the cache.** Site settings, UI strings, pages for menu links and menus (about 11 queries) are served as `/blog/api/layout/v1/{locale}.json` with the layout's cache tags. The middleware reads it through the Worker's loopback entrypoint (`ctx.exports`), which goes through Workers Cache, so a page render normally makes only its own 4–7 queries (`getLayoutPayload` in `src/lib/site.ts`). EmDash's purges refresh the JSON with the pages. Bump `LAYOUT_DATA_VERSION` when its shape changes, since the cache outlives deploys. Previews and `pnpm dev` load it from D1 directly. The `x-layout-source` response header says where a page's layout came from: `json;hit`, `json;miss` (the loopback request missed and rendered the JSON) or `d1;<reason>`.
+- **Layout data from the cache.** Site settings, UI strings, pages for menu links and menus (about 11 queries) are served as `/blog/api/layout/v1/{locale}.json` with the layout's cache tags. The middleware reads it through the cached entrypoint `Site` (`src/lib/loopback.ts`), so a page render normally makes only its own 4–7 queries (`getLayoutPayload` in `src/lib/site.ts`). EmDash's purges refresh the JSON with the pages. Bump `LAYOUT_DATA_VERSION` when its shape changes, since the cache outlives deploys. Previews and `pnpm dev` load it from D1 directly. The `x-layout-source` response header says where a page's layout came from: `json;hit`, `json;miss` (the loopback request missed and rendered the JSON) or `d1;<reason>`.
 
 Result on production: uncached pages render in 170–500 ms (median 278 ms) in a warm isolate. A cold isolate takes 1–4 s: EmDash's startup plus, usually, a loopback miss for the layout JSON. Cached responses take about 50 ms.
 
@@ -189,7 +216,7 @@ Workers Cache keys on the Worker version by default, which made every page uncac
 - **Stylesheets are inlined** (`build.inlineStylesheets: 'always'` in `astro.config.mts`). Each deploy replaces the hashed `/blog/_astro/*` files, and old ones return 404, so a page cached by an older version must not link to them. Scripts are inline already, and font files are named by content hash.
 - **Content changes** are unaffected: tag purges work the same.
 
-`placement.mode: "smart"` is also on, so Cloudflare can run uncached renders near the D1 primary. So far it keeps the Worker local (`cf-placement: local-…`), most likely because traffic is too low.
+Smart Placement is off. The gate runs before the cache, so placement near D1 would send every cached page through that region too. The price is a slower uncached render for visitors far from the D1 primary.
 
 ---
 
@@ -199,7 +226,7 @@ EmDash's built-in comments, enabled for `posts`. `src/components/PostComments.as
 
 - **Moderation** (Content Types → Posts): a commenter's first comment is held for review, later ones publish directly; comments never close (EmDash's default is 90 days, which would lock older posts); comments from signed-in admin users are approved.
 - **Spam:** a honeypot field and a per-IP rate limit (salted hash, no raw IPs stored) are always on. [Turnstile](https://developers.cloudflare.com/turnstile/) is optional: `PUBLIC_TURNSTILE_SITE_KEY` (build variable) plus the `EMDASH_TURNSTILE_SECRET_KEY` Worker secret.
-- **Notifications:** the site plugin's `comment:afterCreate` hook (`src/lib/comment-hooks.ts`, production host only) sends `💬 New comment` to Telegram with the post, the author, an excerpt and the admin link. EmDash's own comment emails need an email provider, which isn't configured.
+- **Notifications:** the site plugin's `comment:afterCreate` hook (`src/lib/comment-hooks.ts`, production host only) sends `💬 New comment` to Telegram with the post, the author, an excerpt and a link to the moderation page on the admin host. EmDash's own comment emails need an email provider, which isn't configured.
 - **Privacy:** the privacy pages describe what is stored (name, email, comment, salted IP hash).
 
 ## Publish side effects
@@ -224,7 +251,7 @@ Site and CMS deploy together: Cloudflare Workers Builds runs `pnpm build` and de
 ### First production setup
 
 1. **Resources** (done). D1 `portfolio-blog-cms` (`database_id` `2ffe316d-927f-4c83-acce-5f0ff72e893b`, region WEUR) and R2 `portfolio-blog-media` were created with `wrangler d1 create` / `wrangler r2 bucket create`. The Cloudflare adapter adds the `SESSION` KV namespace for admin sessions, which `wrangler deploy` provisions.
-2. **Deploy**, then open <https://serhiichernenko.com/_emdash/admin>. The setup wizard creates the first admin with a passkey. Until content is migrated, the blog has no posts.
+2. **Deploy**, then open <https://blog.serhiichernenko.com/_emdash/admin>. The setup wizard creates the first admin with a passkey. Until content is migrated, the blog has no posts.
 3. **API token:** admin → **Settings** → **API Tokens** → create a token with admin scope.
 4. **Migrate the content** (next section), then check the site and the admin.
 
@@ -240,7 +267,7 @@ pnpm cms:migrate-sanity -- --url http://localhost:4321
 
 # production
 EMDASH_TOKEN=<admin API token> SANITY_API_READ_TOKEN=<Sanity viewer token> \
-  pnpm cms:migrate-sanity -- --url https://serhiichernenko.com
+  pnpm cms:migrate-sanity -- --url https://blog.serhiichernenko.com
 ```
 
 It uploads the 28 images to the media library, creates pages and posts per language with their translation links, original publish and creation dates, site settings, UI string overrides and both menus. With a Sanity token it also copies unpublished drafts: a draft-only post becomes an EmDash draft, and pending edits of a published entry become its pending draft. Entries that already exist (same collection, language and slug) and existing menus are skipped, so the script can be re-run safely. `--dry-run` reports without writing.
@@ -258,8 +285,8 @@ Verified locally: after migrating, a crawl of all 113 public URLs (pages, tags, 
 5. with `--remove-legacy-fields`, deletes `posts.tags` and `site_settings.default_og_image`.
 
 ```bash
-EMDASH_TOKEN=<admin API token> pnpm cms:adopt -- --url https://serhiichernenko.com            # before deploying the code
-EMDASH_TOKEN=<admin API token> pnpm cms:adopt -- --url https://serhiichernenko.com --remove-legacy-fields  # after
+EMDASH_TOKEN=<admin API token> pnpm cms:adopt -- --url https://blog.serhiichernenko.com            # before deploying the code
+EMDASH_TOKEN=<admin API token> pnpm cms:adopt -- --url https://blog.serhiichernenko.com --remove-legacy-fields  # after
 ```
 
 Run steps 1–4 before deploying code that reads taxonomy terms, so tags never disappear, and remove the legacy fields after the deploy.
@@ -278,7 +305,7 @@ After the production content is verified:
 
 - **Docs MCP:** `emdash-docs` (`https://docs.emdashcms.com/mcp`, public, read-only) is configured for Claude Code (`.mcp.json`), Cursor (`.cursor/mcp.json`), VS Code (`.vscode/mcp.json`) and OpenCode (`opencode.jsonc`). Codex: `codex mcp add emdash-docs --url https://docs.emdashcms.com/mcp`.
 - **Agent skills:** `building-emdash-site`, `creating-plugins`, `emdash-cli` and `upgrading-emdash` from `emdash-cms/skills` are installed in `.agents/skills/` (tracked in `skills-lock.json`).
-- **Site MCP:** EmDash also serves a content-management MCP server at `/_emdash/api/mcp` (OAuth). It is separate from the blog's public read-only MCP at `/blog/api/mcp` ([`MCP.md`](./MCP.md)).
+- **Site MCP:** EmDash also serves a content-management MCP server at `https://blog.serhiichernenko.com/_emdash/api/mcp` (OAuth). It is separate from the blog's public read-only MCP at `/blog/api/mcp` ([`MCP.md`](./MCP.md)).
 
 ---
 
@@ -288,7 +315,7 @@ After the production content is verified:
 Check that the entry is published, not only saved as a draft. Then check the Worker logs for a purge error; without a purge the page refreshes within an hour.
 
 **The admin shows a 404 or the blog layout.**
-The request did not reach the Worker's `/_emdash/*` route. Check the Worker routes (`wrangler.jsonc` `routes[]`, then the zone's Workers Routes page).
+Use the admin host. On `serhiichernenko.com` only media files and comments are open under `/_emdash/`. If the admin host itself does not answer, check that `blog.serhiichernenko.com` is listed in the Worker's **Domains & Routes**.
 
 **Publishing fails with "The slug … is reserved" or "… can only use lowercase letters".**
 The [slug policy](#pages-key-and-reserved-slugs) rejected it. Change the slug.

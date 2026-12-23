@@ -299,7 +299,7 @@ assert.equal(environmentFromHost('localhost:8787'), 'development');
 assert.equal(environmentFromHost('127.0.0.1:4321'), 'development');
 assert.equal(environmentFromHost('portfolio-blog.example.workers.dev'), 'preview');
 assert.equal(environmentFromHost('serhiichernenko.com.evil.test'), 'preview');
-assert.equal(environmentFromHost('blog.serhiichernenko.com'), 'preview');
+assert.equal(environmentFromHost('blog.serhiichernenko.com'), 'production');
 assert.equal(environmentFromHost('www.serhiichernenko.com.evil.test'), 'preview');
 
 const chromeDesktop =
