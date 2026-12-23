@@ -6,7 +6,7 @@ A bilingual (EN/UK) personal blog. Built per [`blog-build-plan.md`](./blog-build
 
 **Adapter versions:** `@astrojs/cloudflare` 14 · `@astrojs/node` 11 · `wrangler` 4.
 
-**Mounted at `/blog/*`** on `serhiichernenko.com` (the canonical host; the legacy `www.serhiichernenko.com` redirects to it with a `308` before Workers run) — the host root belongs to a separate portfolio app that hasn't shipped yet; until then a temporary Cloudflare rule redirects `/` to `/blog/en/` and this Worker serves a few host-root files plus CMS media files and comments under `/_emdash/*`. The CMS admin is on `blog.serhiichernenko.com`. When the portfolio ships, follow _When the portfolio Worker ships_ in [`docs/DNS-ROUTING.md`](./docs/DNS-ROUTING.md).
+**Mounted at `/blog/*`** on `serhiichernenko.com` (the canonical host; the legacy `www.serhiichernenko.com` redirects to it with a `308` before Workers run) — the host root and its files (`robots.txt`, `llms.txt`, `sitemap.xml`, favicon) belong to a separate portfolio Worker. This Worker also serves CMS media files and comments under `/_emdash/*`. The CMS admin is on `blog.serhiichernenko.com`. See [`docs/DNS-ROUTING.md`](./docs/DNS-ROUTING.md).
 
 **Content:** posts, pages, menus and site copy live in [EmDash](https://emdashcms.com), a CMS that runs inside the same Worker (content in D1 `portfolio-blog-cms`, media in R2 `portfolio-blog-media`), and are edited in the admin at <https://blog.serhiichernenko.com/_emdash/admin>. Pages render on demand and are cached on Workers Cache; EmDash purges the cache on publish. See [`docs/CMS.md`](./docs/CMS.md).
 
@@ -99,7 +99,7 @@ The EmDash admin runs in the same app at <http://localhost:4321/_emdash/admin> (
 ## Build
 
 ```bash
-pnpm build         # wrangler types + astro build + post-build (production build)
+pnpm build         # wrangler types + astro build (production build)
 pnpm build:astro   # just astro build — fastest when iterating
 ```
 

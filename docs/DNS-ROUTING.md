@@ -21,11 +21,11 @@ the steps mattered for zero downtime:
    (sitemap, canonical, RSS, `robots.txt`) became apex.
 2. **Done (2026-10-12).** The Redirect Rule was flipped to **www → apex, 308**
    (see _The www → apex Redirect Rule_) and the apex host-root `302` to
-   `/blog/en/` was added (see `docs/SEO.md`). Zone `http_request_dynamic_redirect`
+   `/blog/en/` was added. Zone `http_request_dynamic_redirect`
    ruleset `3dbd052f46a1486397b3d681d5602160`:
    - www → apex 308 rule `4bfde77c603b463e96fbb87712ce20b2`
    - apex root `/` → `/blog/en/` 302 rule `6e234d678cdd4cec838189114c83331a`
-     (delete it when the portfolio Worker takes `/`)
+     (deleted when the portfolio Worker took `/`)
 3. **Done.** The `www` routes were removed from `wrangler.jsonc` and `www` from
    `PRODUCTION_HOSTS` in `src/lib/telemetry-schema.ts`. `www` is still
    recognised as an _internal_ referrer (old links redirect through it). The rule
@@ -37,42 +37,32 @@ Worker.
 
 ---
 
-## When the portfolio Worker ships (checklist)
+## The portfolio Worker owns the host root
 
-The blog temporarily owns a few host-root paths that belong to the future
-portfolio Worker. Do these steps together when the portfolio goes live; the
-details are in the sections further down.
+Another Worker, with its own repository, binds `serhiichernenko.com/*`. The blog
+keeps `/blog`, `/blog/*` and `/_emdash/*`, which are more specific and win. The
+portfolio serves `/`, `/robots.txt`, `/favicon.ico`, `/llms.txt`,
+`/llms-full.txt` and `/sitemap.xml` for the whole host:
 
-1. **Bind the portfolio Worker** to `serhiichernenko.com/*`. The blog keeps
-   `serhiichernenko.com/blog`, `serhiichernenko.com/blog/*` and
-   `serhiichernenko.com/_emdash/*` (media files and comments), which are more
-   specific and keep winning (re-check Cloudflare's route precedence then).
-2. **Delete the temporary root redirect** (apex `/` → `/blog/en/`, 302) in the
-   same deploy window:
+- Its `robots.txt` has the rules and the sitemap of the blog. The robots.txt
+  field in the admin of the blog (Settings → SEO) does nothing any more.
+- Its `llms.txt` links `/blog/llms.txt`, and `/llms-full.txt` redirects to
+  `/blog/llms-full.txt`.
 
-   ```bash
-   cf rulesets account-rulesets rules delete 6e234d678cdd4cec838189114c83331a --ruleset-id 3dbd052f46a1486397b3d681d5602160 -z serhiichernenko.com
-   ```
+**Order.** Deploy the version without the host-root routes only when the
+portfolio already answers on `https://serhiichernenko.com/`. Otherwise the five
+files answer 522. In the same window, delete the temporary redirect of `/` to
+`/blog/en/`, and keep rule `4bfde77c603b463e96fbb87712ce20b2` (www → apex, 308):
 
-   Keep rule `4bfde77c603b463e96fbb87712ce20b2` (www → apex 308).
+```bash
+cf rulesets account-rulesets rules delete 6e234d678cdd4cec838189114c83331a --ruleset-id 3dbd052f46a1486397b3d681d5602160 -z serhiichernenko.com
+```
 
-3. **Hand over the host-root files** from this repo to the portfolio:
+**Way back.** Revert the commit and deploy. The five routes come back and win
+over `serhiichernenko.com/*`.
 
-   | Path             | Remove from this repo                                                                   | The portfolio must serve                                                            |
-   | ---------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-   | `/robots.txt`    | route in `wrangler.jsonc` (the text lives in the admin, Settings → SEO)                 | its own file, keeping `Sitemap: https://serhiichernenko.com/blog/sitemap-index.xml` |
-   | `/favicon.ico`   | route in `wrangler.jsonc`, the copy step in `scripts/post-build.mjs`                    | its own favicon                                                                     |
-   | `/llms.txt`      | route in `wrangler.jsonc`, `APEX_ENDPOINTS` entry in `src/middleware.ts`                | its own file, linking `https://serhiichernenko.com/blog/llms.txt`                   |
-   | `/llms-full.txt` | route in `wrangler.jsonc`, `APEX_ENDPOINTS` entry in `src/middleware.ts`                | its own file or a redirect to `/blog/llms-full.txt`                                 |
-   | `/sitemap.xml`   | route in `wrangler.jsonc`, `SITEMAP_ALIAS_PATHS` host-root entry in `src/middleware.ts` | a sitemap index listing its own sitemap and `/blog/sitemap-index.xml`               |
-
-4. **Search engines.** The Google Search Console Domain property and the Bing
-   site already cover the whole domain; only submit the portfolio's own sitemap.
-   IndexNow submissions from this repo are scoped to `/blog/` by its key file at
-   `/blog/<key>.txt`; the portfolio needs its own key file at its root to submit
-   root URLs.
-5. **Docs and monitors.** Update `README.md`, this file and `docs/SEO.md`, and
-   point uptime monitors at the portfolio's `/` as well as `/blog/en/`.
+IndexNow submissions from this repo are scoped to `/blog/` by its key file at
+`/blog/<key>.txt`. The portfolio has its own key file.
 
 ---
 
@@ -121,14 +111,14 @@ removed under **Domains & Routes**.
 
 ## The moving parts (and who owns each)
 
-| Piece                                                                                                                                                 | Where                                                           | Purpose                                                                                                                            |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| **Worker routes** → `serhiichernenko.com/blog`, `/blog/*`, `/_emdash/*`, `/robots.txt`, `/favicon.ico`, `/llms.txt`, `/llms-full.txt`, `/sitemap.xml` | `wrangler.jsonc` `routes[]` (deployed by `wrangler deploy`)     | Bind the Worker to the canonical host. `zone_name` is the apex `serhiichernenko.com` (the zone) — the _pattern_ selects the host.  |
-| **Admin custom domain** → `blog.serhiichernenko.com`                                                                                                  | `wrangler.jsonc` `routes[]` with `custom_domain: true`          | The CMS admin. The deploy creates its DNS record and certificate.                                                                  |
-| **apex DNS record**                                                                                                                                   | Cloudflare DNS → `AAAA @ → 100::`, **Proxied**                  | Makes the bare apex resolve to the edge so the Worker routes fire. `100::` is the reserved discard address for an originless host. |
-| **`www` DNS record**                                                                                                                                  | Cloudflare DNS → `CNAME www → serhiichernenko.com`, **Proxied** | Makes `www` resolve to Cloudflare's edge so the redirect rule can run.                                                             |
-| **www → apex redirect**                                                                                                                               | Cloudflare → **Rules → Redirect Rules**                         | 308s `www.serhiichernenko.com/*` → `serhiichernenko.com/*` so visitors on the old host land on the canonical one.                  |
-| **Canonical URL**                                                                                                                                     | `astro.config.mts` → `site: 'https://serhiichernenko.com'`      | Build-time absolute links (sitemap, RSS, canonical, `robots.txt`) use the apex. Runtime links derive from the request host.        |
+| Piece                                                                   | Where                                                           | Purpose                                                                                                                            |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Worker routes** → `serhiichernenko.com/blog`, `/blog/*`, `/_emdash/*` | `wrangler.jsonc` `routes[]` (deployed by `wrangler deploy`)     | Bind the Worker to the canonical host. `zone_name` is the apex `serhiichernenko.com` (the zone) — the _pattern_ selects the host.  |
+| **Admin custom domain** → `blog.serhiichernenko.com`                    | `wrangler.jsonc` `routes[]` with `custom_domain: true`          | The CMS admin. The deploy creates its DNS record and certificate.                                                                  |
+| **apex DNS record**                                                     | Cloudflare DNS → `AAAA @ → 100::`, **Proxied**                  | Makes the bare apex resolve to the edge so the Worker routes fire. `100::` is the reserved discard address for an originless host. |
+| **`www` DNS record**                                                    | Cloudflare DNS → `CNAME www → serhiichernenko.com`, **Proxied** | Makes `www` resolve to Cloudflare's edge so the redirect rule can run.                                                             |
+| **www → apex redirect**                                                 | Cloudflare → **Rules → Redirect Rules**                         | 308s `www.serhiichernenko.com/*` → `serhiichernenko.com/*` so visitors on the old host land on the canonical one.                  |
+| **Canonical URL**                                                       | `astro.config.mts` → `site: 'https://serhiichernenko.com'`      | Build-time absolute links (sitemap, RSS, canonical, `robots.txt`) use the apex. Runtime links derive from the request host.        |
 
 **Routes are not DNS.** `wrangler deploy` only binds the Worker to a route
 pattern — it never creates a DNS record. If the matched hostname has no proxied
@@ -177,8 +167,7 @@ Dashboard → **Rules → Redirect Rules** (live since 2026-10-12, rule
 > links would otherwise be downgraded to GET and fail.
 
 A second rule in the same ruleset (`6e234d678cdd4cec838189114c83331a`) answers
-the apex host root `/` with a temporary `302` to `/blog/en/` (see
-`docs/SEO.md`). Delete it when the portfolio Worker takes `/`.
+the apex host root `/` with a temporary `302` to `/blog/en/`. It goes away when the portfolio Worker takes `/`.
 
 > **Why not a Worker Custom Domain on the apex?** (The admin host
 > `blog.serhiichernenko.com` is one: the Worker owns all of its paths.) A Custom Domain
@@ -236,53 +225,14 @@ built routes.
 
 ## What happens to `/` (host root)
 
-Only `/blog*`, `/_emdash/*` (media files and comments; EmDash must be mounted
-at the host root, see `docs/CMS.md`) and the exact paths `/robots.txt`,
-`/favicon.ico`, `/llms.txt`, `/llms-full.txt` and `/sitemap.xml` are bound to
-the Worker. The **host root `/`**
-itself (on the apex)
-is unbound — it falls through to the `100::` black hole and returns a
-Cloudflare edge error (`522`/`523`/`1016`) until a separate landing ships (open
-decision #8 in `blog-build-plan.md`); the temporary apex `302` to `/blog/en/`
-from the Redirect Rules bridges the gap. Point uptime monitors at
-`https://serhiichernenko.com/blog/en/` (a real `200`), not `/`.
+Only `/blog*` and `/_emdash/*` (media files and comments; EmDash must be mounted
+at the host root, see `docs/CMS.md`) are bound to this Worker. Everything else on
+the apex belongs to the portfolio Worker (see above). Point uptime monitors of
+the blog at `https://serhiichernenko.com/blog/en/`.
 
-`/robots.txt` is a narrow, deliberate exception to "the root belongs to the
-future portfolio Worker": robots.txt is only read at the host root, so without this
-route crawlers never see the blog's `Sitemap:`, `Disallow:` and `Content-Signal:`
-lines. It's bound at the exact path only — not a `/*` catch-all — so it doesn't
-compete with the portfolio Worker's future routes for anything else. When that
-Worker ships, move `/robots.txt` ownership to it and delete this route.
-
-`/favicon.ico` follows the same exception: browsers and Google request it at the
-host root, so `serhiichernenko.com/favicon.ico` is bound at the exact path
-and `scripts/post-build.mjs` copies `dist/client/blog/favicon.ico` to
-`dist/client/favicon.ico`. It moves to the portfolio Worker later, together with
-`/robots.txt` (delete the routes and the favicon copy step then).
-
-**How it's served**: by EmDash's built-in `/robots.txt` route, from the admin
-(Settings → SEO: the robots.txt text and "Disallow AI training"; see
-`docs/CMS.md#what-the-admin-controls`). There is no static robots.txt file. Verify
-after a deploy with `curl https://serhiichernenko.com/robots.txt`.
-
-### Host-root `/llms.txt`, `/llms-full.txt` and `/sitemap.xml`
-
-Same deal as `/robots.txt`: three more narrow, exact-path exceptions bound in
-`wrangler.jsonc` (never a `/*` catch-all) so crawlers and LLM agents that look
-only at the host root find something instead of a 522. **Ownership moves to the
-portfolio Worker when it ships**: delete the three routes, the `APEX_ENDPOINTS`
-and `SITEMAP_ALIAS_PATHS` handling in `src/middleware.ts`, and have the portfolio
-Worker serve (or redirect to) `/blog/llms.txt`, `/blog/llms-full.txt` and
-`/blog/sitemap-index.xml` itself.
-
-| Host-root path   | Served by                                                                                                                                                                                                                                                                                                                           |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/llms.txt`      | SSR route `src/pages/blog/llms.txt.ts`. `src/middleware.ts` calls the route's `GET` handler directly for the host-root request. `context.rewrite('/blog/llms.txt')` is not an option: the rewrite matcher resolves it to the prerendered `/[...locale]/[page]` route and throws "Unexpectedly unable to find a component instance". |
-| `/llms-full.txt` | SSR route `src/pages/blog/llms-full.txt.ts`, served by the same direct-handler call.                                                                                                                                                                                                                                                |
-| `/sitemap.xml`   | No file or route exists (the sitemap is the SSR route `src/pages/blog/sitemap-index.xml.ts`, served at `/blog/sitemap-index.xml`). `src/middleware.ts` answers a `301` to `https://<host>/blog/sitemap-index.xml`; `/blog/sitemap.xml` gets the same `301`.                                                                         |
-
-Both llms routes stay SSR (not prerendered) so the `Content-Type: text/plain;
-charset=utf-8` header survives; see the note at the top of `src/pages/blog/llms.txt.ts`.
+`/blog/sitemap.xml` answers a `301` to `/blog/sitemap-index.xml`
+(`src/middleware.ts`). `/blog/llms.txt` and `/blog/llms-full.txt` stay SSR (not
+prerendered) so the `Content-Type: text/plain; charset=utf-8` header survives.
 
 ### `/blog/` itself
 
@@ -296,10 +246,6 @@ The `301` carries `cache-control: public, max-age=3600`.
 enabled Astro generates its own competing redirect (with an added `noindex` tag)
 at the same route, and since Astro 7 changed route-priority resolution that
 generated route wins over `src/pages/blog/index.ts`.
-
-`favicon.ico` is copied to the assets root by `scripts/post-build.mjs` for the
-same reason as `robots.txt`: static files live in `public/blog/` and are only
-emitted under `/blog`, so the host-root file must be placed there and bound by an exact-path route.
 
 ### Trailing slashes
 
@@ -357,7 +303,7 @@ Confirm the deployed routes target the apex only:
 
 ```bash
 pnpm exec wrangler deploy --dry-run 2>&1 | grep -i serhiichernenko
-#  -> serhiichernenko.com/blog, /blog/*, /robots.txt, /favicon.ico, /llms.txt, /llms-full.txt, /sitemap.xml, /_emdash/*
+#  -> serhiichernenko.com/blog, /blog/*, /_emdash/*
 #     and the custom domain blog.serhiichernenko.com
 ```
 

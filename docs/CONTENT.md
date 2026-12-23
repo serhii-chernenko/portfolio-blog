@@ -156,7 +156,7 @@ The tag's slug is its URL (`/blog/uk/tags/база-даних/`), and the langua
 - **General:** Logo (shown in the header instead of the site name), Favicon, and the Timezone dates are shown in. Site Title and Tagline are used when a language's **Site settings** leaves them empty.
 - **Reading:** Posts Per Page on the posts list.
 - **Social:** profile links, added to the author's profiles.
-- **SEO:** Title Separator (adds `| Chernenko` style suffixes to page titles), the default social image for pages without one, Google and Bing verification codes, the robots.txt text and **Disallow AI training**.
+- **SEO:** Title Separator (adds `| Chernenko` style suffixes to page titles), the default social image for pages without one, Google and Bing verification codes. The robots.txt text and **Disallow AI training** do nothing here: `/robots.txt` comes from the portfolio Worker.
 
 Date Format is not used: dates follow each language's own format.
 

@@ -1,7 +1,5 @@
 import type { APIContext, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
-import { GET as getLlmsTxt } from './pages/blog/llms.txt';
-import { GET as getLlmsFullTxt } from './pages/blog/llms-full.txt';
 import {
 	CMS_CACHE_TAGS,
 	COMMENTS_CACHE_TAG,
@@ -182,21 +180,12 @@ function redirect(location: string, status: 307 | 308): Response {
 	});
 }
 
-const APEX_ENDPOINTS: Record<string, (context: APIContext) => Promise<Response>> = {
-	'/llms.txt': getLlmsTxt,
-	'/llms-full.txt': getLlmsFullTxt,
-};
-const SITEMAP_ALIAS_PATHS = new Set(['/sitemap.xml', `${RUNTIME_BASE}/sitemap.xml`]);
+const SITEMAP_ALIAS_PATH = `${RUNTIME_BASE}/sitemap.xml`;
 const SITEMAP_INDEX_PATH = `${RUNTIME_BASE}/sitemap-index.xml`;
 const SITEMAP_REDIRECT_CACHE_CONTROL = 'public, max-age=3600';
 
-function apexEndpointFor(request: Request, pathname: string) {
-	if (RUNTIME_BASE === '' || !['GET', 'HEAD'].includes(request.method)) return undefined;
-	return APEX_ENDPOINTS[pathname];
-}
-
 function redirectSitemapAlias(request: Request, url: URL): Response | null {
-	if (!SAFE_METHODS.includes(request.method) || !SITEMAP_ALIAS_PATHS.has(url.pathname)) {
+	if (!SAFE_METHODS.includes(request.method) || url.pathname !== SITEMAP_ALIAS_PATH) {
 		return null;
 	}
 	return new Response(null, {
@@ -293,8 +282,7 @@ async function handleRequest(context: APIContext, next: MiddlewareNext): Promise
 
 	context.locals.cms = createRequestContext();
 
-	const apexEndpoint = apexEndpointFor(request, url.pathname);
-	if (!apexEndpoint && rendersUi(url.pathname)) {
+	if (rendersUi(url.pathname)) {
 		// Header, footer, site copy and UI strings come from the cached layout JSON (one Workers
 		// Cache lookup instead of ~11 D1 queries); the page reuses the same promise.
 		const locale = url.pathname.slice(BASE_PATH.length).split('/')[1] ?? '';
@@ -302,7 +290,7 @@ async function handleRequest(context: APIContext, next: MiddlewareNext): Promise
 			? (await getLayoutPayload(locale, context.locals.cms, url.origin)).uiOverrides
 			: await loadUiOverrides(context.locals.cms);
 	}
-	const response = applySecurityHeaders(await (apexEndpoint ? apexEndpoint(context) : next()));
+	const response = applySecurityHeaders(await next());
 	const source = layoutSource(context.locals.cms);
 	// Where the layout data came from (cached JSON or D1). Not Server-Timing: EmDash overwrites it.
 	if (source) {

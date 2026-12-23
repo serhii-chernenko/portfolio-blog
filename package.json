@@ -11,7 +11,7 @@
 	},
 	"scripts": {
 		"dev": "ASTRO_NODE_DEV=true dotenv -e .dev.vars -- astro dev",
-		"build": "wrangler types && astro build && node ./scripts/post-build.mjs",
+		"build": "wrangler types && astro build",
 		"build:astro": "astro build",
 		"preview": "astro preview",
 		"astro": "astro",

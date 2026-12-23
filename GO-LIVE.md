@@ -214,19 +214,17 @@ records and the redirect rule are **dashboard/API actions** (not `wrangler`/CI):
       `https://serhiichernenko.com` preserving path/query (scoped to `www` only,
       or the apex would loop; 308 keeps RFC 8058 one-click unsubscribe POSTs from
       old emails working), plus a `302` from the apex host root `/` to
-      `/blog/en/` (delete it when the portfolio Worker takes `/`). Rule IDs are in
+      `/blog/en/` until the portfolio Worker takes `/`. Rule IDs are in
       `docs/DNS-ROUTING.md`.
 - [ ] **Routes deploy to the apex only.** `wrangler.jsonc` declares
       `serhiichernenko.com/blog`, `/blog/*`, `/_emdash/*` (media files and
-      comments), the custom domain `blog.serhiichernenko.com` (CMS admin) and the
-      host-root files `/robots.txt`, `/favicon.ico`, `/llms.txt`,
-      `/llms-full.txt` and `/sitemap.xml` (`zone_name`
+      comments) and the custom domain `blog.serhiichernenko.com` (CMS admin; `zone_name`
       is the apex); `www` is not bound. A route change only takes effect
       after `pnpm wrangler:deploy` (the build regenerates the deployed config — a
       bare `wrangler deploy` reuses the old routes). Confirm with
       `pnpm exec wrangler deploy --dry-run | grep serhii`.
-- [ ] Decide what serves the host root `/` (intentionally **not** bound to this
-      Worker — open decision #8 in `blog-build-plan.md`; until then `/` returns a CF edge error).
+- [ ] The host root `/` and its files belong to the portfolio Worker
+      (`docs/DNS-ROUTING.md`), intentionally **not** bound to this Worker.
 - **Verify:** run `./scripts/verify-routing.sh` (pure `dig`/`curl`, no auth) — it
   checks the apex resolves to a proxied edge IP, `serhiichernenko.com/blog/en/`
   returns 2xx, and `www/blog` 308-redirects to the apex. Then manually confirm
